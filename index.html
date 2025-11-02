@@ -1,0 +1,337 @@
+<!-- 
+  ZAIN ALI — 2075 PORTAL (Living README)
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Zain Ali — Yo Portal</title>
+<style>
+  :root{
+    --bg:#0b0f14; /* deep space */
+    --ink:#e2e8f0; /* soft ink */
+    --neon:#00eaff; /* cyan neon */
+    --accent:#00ffc6; /* mint accent */
+    --shadow: #00eaff40;
+  }
+  html,body{height:100%;margin:0;background:radial-gradient(1200px 700px at 50% 30%, #0b1420 0%, #06080c 60%, #020308 100%); color:var(--ink); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+  .app{position:relative; height:100%; overflow:hidden;}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+  /* Stacked canvases for layered effects */
+  #layer-bg{z-index:0; filter: saturate(120%);} 
+  #layer-particles{z-index:1; mix-blend-mode:screen;}
+  #layer-ui{z-index:2; pointer-events:none;}
+
+  /* Centerpiece title */
+  .title{position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); text-align:center; pointer-events:none;}
+  .title h1{margin:0; font-size: clamp(48px, 8vw, 120px); letter-spacing:1px; line-height:0.9; color:var(--ink); text-shadow:0 0 20px var(--shadow), 0 0 60px var(--shadow);}  
+  .title h1 .yo{color:var(--neon);} 
+  .title .sub{margin-top:8px; font-size: clamp(12px, 1.8vw, 18px); opacity:0.7}
+
+  /* Controls */
+  .controls{position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:10px; z-index:3; flex-wrap:wrap; justify-content:center}
+  .btn{appearance:none; border:1px solid #1e293b; background:#0b1220cc; color:#cbd5e1; padding:10px 14px; border-radius:10px; font-weight:600; letter-spacing:.3px; cursor:pointer; box-shadow:0 6px 30px -8px var(--shadow), inset 0 0 0 1px #0b1220; transition:.2s transform, .2s background, .2s box-shadow;}
+  .btn:hover{transform:translateY(-1px); background:#0b1220ee; box-shadow:0 8px 36px -8px var(--shadow), inset 0 0 0 1px #132033;}
+  .btn:active{transform:translateY(0px) scale(.99)}
+  .chip{pointer-events:none; border:1px solid #0b2030; background:#051018cc; color:#88cde2; padding:8px 12px; border-radius:999px; font-weight:700; text-transform:uppercase; letter-spacing:1px; font-size:12px; box-shadow:0 0 0 1px #04111b, 0 6px 32px -10px var(--shadow);} 
+  .brand{position:absolute; top:16px; left:16px; padding:8px 12px; border-radius:10px; background:#051018aa; border:1px solid #0a1d27; color:#7dd3fc; font-weight:700; box-shadow:0 8px 36px -12px var(--shadow);}  
+  .brand small{display:block; color:#9ca3af; font-weight:500}
+
+  /* Mobile tweaks */
+  @media (max-width: 640px){
+    .controls{bottom:10px; gap:8px}
+    .btn{padding:8px 10px; font-size:12px}
+    .title h1{font-size:56px}
+    .title .sub{font-size:12px}
+  }
+</style>
+</head>
+<body>
+  <div class="app" id="app">
+    <canvas id="layer-bg"></canvas>
+    <canvas id="layer-particles"></canvas>
+    <canvas id="layer-ui"></canvas>
+
+    <div class="title" aria-hidden="true">
+      <h1><span class="yo">Yo</span>, I'm Zain Ali</h1>
+      <div class="sub">Full‑Stack • Mobile • Game • AI — building things that feel alive.</div>
+    </div>
+
+    <div class="brand">MalikZain555</div>
+
+    <div class="controls">
+      <button class="btn" id="toggleMic">🎙️ MIC</button>
+      <button class="btn" id="saveShot">📸 SNAP</button>
+      <span class="chip" id="mode">AUTO‑PULSE</span>
+    </div>
+  </div>
+
+<script>
+// ====== CONFIG ======
+const GITHUB_USER = ""; // optional: seed with your GitHub user
+const MOBILE = /Mobi|Android/i.test(navigator.userAgent);
+
+// ====== UTILS: RNG & NOISE ======
+function xmur3(str){ for(var i=0,h=1779033703^str.length; i<str.length; i++) h=Math.imul(h^str.charCodeAt(i),3432918353), h=h<<13|h>>>19; return ()=>{ h=Math.imul(h^h>>>16,2246822507); h=Math.imul(h^h>>>13,3266489909); return (h^h>>>16)>>>0; } }
+function mulberry32(a){ return function(){ var t=a+=0x6D2B79F5; t=Math.imul(t^t>>>15, t|1); t^=t+Math.imul(t^t>>>7, t|61); return ((t^t>>>14)>>>0)/4294967296; } }
+function seededRandom(seedStr){ const seedFn=xmur3(seedStr); return mulberry32(seedFn()); }
+
+// Simple 2D value noise (smoothed)
+function Noise2D(seed){
+  const rand = seededRandom(seed+"#n");
+  const grad = {};
+  const lerp = (a,b,t)=>a+(b-a)*t;
+  const sCurve = t=>t*t*(3-2*t);
+  function g(ix,iy){ const k=ix+","+iy; if(grad[k]!==undefined) return grad[k]; grad[k]=rand()*2-1; return grad[k]; }
+  function sample(x,y){
+    const x0 = Math.floor(x), y0=Math.floor(y);
+    const x1=x0+1, y1=y0+1;
+    const sx = sCurve(x-x0), sy=sCurve(y-y0);
+    const n00=g(x0,y0), n10=g(x1,y0), n01=g(x0,y1), n11=g(x1,y1);
+    const ix0=lerp(n00,n10,sx), ix1=lerp(n01,n11,sx);
+    return lerp(ix0,ix1,sy); // [-1,1]
+  }
+  return { sample };
+}
+
+// ====== SEED GENERATION ======
+async function getSeed(){
+  const ua = navigator.userAgent;
+  const t = new Date();
+  const day = `${t.getUTCFullYear()}-${t.getUTCMonth()+1}-${t.getUTCDate()}`;
+  const entropy = crypto.getRandomValues(new Uint32Array(2)).join("-");
+  let gh = "";
+  try{
+    if(GITHUB_USER){
+      const r = await fetch(`https://api.github.com/users/${GITHUB_USER}`);
+      if(r.ok){ const j = await r.json(); gh = `${j.followers||0}-${j.public_repos||0}-${j.id||0}`; }
+    }
+  }catch(e){ /* offline or blocked; ignore */ }
+  return `${ua}|${day}|${entropy}|${gh}`;
+}
+
+// ====== AUDIO ======
+let audioCtx, analyser, dataArray, micStream; 
+let audioLevel = 0; // 0..1
+async function enableMic(){
+  try{
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const source = audioCtx.createMediaStreamSource(micStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512; // fine enough
+    source.connect(analyser);
+    dataArray = new Uint8Array(analyser.frequencyBinCount);
+    document.getElementById('mode').textContent = 'MIC‑REACTIVE';
+    return true;
+  }catch(e){
+    document.getElementById('mode').textContent = 'AUTO‑PULSE';
+    return false;
+  }
+}
+function readAudio(){
+  // AUTO‑PULSE = time‑driven, math‑based motion when MIC is off/denied.
+  if(!analyser){
+    const t = performance.now()*0.001;
+    audioLevel = 0.35 + 0.25*Math.sin(t*0.9) + 0.15*Math.sin(t*1.7);
+    audioLevel = Math.max(0, Math.min(1, (audioLevel+1)/2));
+    return;
+  }
+  analyser.getByteFrequencyData(dataArray);
+  const slice = dataArray.slice(2, 40); // emphasize bass/mids
+  const avg = slice.reduce((a,b)=>a+b,0)/slice.length;
+  audioLevel = avg/255; // 0..1
+}
+
+// ====== CANVASES & CONTEXTS ======
+const cBG = document.getElementById('layer-bg');
+const cP = document.getElementById('layer-particles');
+const cUI = document.getElementById('layer-ui');
+const dpr = Math.min(2, window.devicePixelRatio||1);
+let W=0, H=0;
+function resize(){
+  W = cBG.clientWidth; H = cBG.clientHeight;
+  [cBG,cP,cUI].forEach(c=>{ c.width = W*dpr; c.height = H*dpr; c.getContext('2d').setTransform(dpr,0,0,dpr,0,0); });
+}
+window.addEventListener('resize', resize);
+resize();
+const bg = cBG.getContext('2d');
+const fx = cP.getContext('2d');
+const ui = cUI.getContext('2d');
+
+// ====== FLOW FIELD PORTAL ======
+let seedStr = '';
+let noise, rand; // rand will be a FUNCTION from seededRandom
+let time = 0;
+function resetField(){
+  noise = Noise2D(seedStr);
+  rand = seededRandom(seedStr); // ensure rand is a callable PRNG
+}
+
+// ====== PARTICLES ======
+const MAX_PARTICLES = MOBILE? 600 : 1600;
+const particles = [];
+const fieldScale = MOBILE? 0.0022 : 0.0016; // noise scale
+const speed = 0.8; // base speed
+function spawnParticle(){
+  const R = typeof rand === 'function' ? rand : Math.random; // safety fallback
+  const r = Math.min(W,H)*0.46;
+  const ang = R()*Math.PI*2;
+  const cx=W/2, cy=H/2;
+  const x = cx + Math.cos(ang)*r*(0.4+0.6*R());
+  const y = cy + Math.sin(ang)*r*(0.4+0.6*R());
+  return {x,y, px:x, py:y, life: 60 + R()*240, hue: 180+R()*120, w: 0.5+R()*1.5};
+}
+function initParticles(){
+  particles.length = 0; // reset
+  for(let i=0;i<MAX_PARTICLES;i++) particles.push(spawnParticle());
+}
+
+let mouse = {x:0,y:0, down:false};
+window.addEventListener('pointermove', e=>{ const r=cP.getBoundingClientRect(); mouse.x=e.clientX-r.left; mouse.y=e.clientY-r.top; });
+window.addEventListener('pointerdown', ()=>mouse.down=true);
+window.addEventListener('pointerup', ()=>mouse.down=false);
+
+// ====== RENDER ======
+function drawBG(dt){
+  const cx=W/2, cy=H/2;
+  bg.globalCompositeOperation = 'source-over';
+  bg.fillStyle = '#03060a';
+  bg.fillRect(0,0,W,H);
+  const rings = 5;
+  for(let i=0;i<rings;i++){
+    const r0 = Math.min(W,H)*(0.15 + i*0.12 + 0.02*Math.sin(time*0.4 + i));
+    const grad = bg.createRadialGradient(cx,cy,0, cx,cy, r0);
+    const a = 0.08 + 0.06*Math.sin(time*0.6 + i*1.2);
+    grad.addColorStop(0, `rgba(0,234,255,${a*1.8})`);
+    grad.addColorStop(0.5, `rgba(0,255,198,${a*0.8})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    bg.globalCompositeOperation = 'lighter';
+    bg.beginPath(); bg.arc(cx,cy,r0,0,Math.PI*2); bg.fillStyle=grad; bg.fill();
+  }
+  const swirl = 0.003;
+  for(let i=0;i<3;i++){
+    bg.save();
+    bg.translate(cx,cy);
+    bg.rotate((time*swirl)*(i%2?1:-1));
+    bg.translate(-cx,-cy);
+    bg.globalAlpha = 0.035;
+    bg.drawImage(cP, 0,0);
+    bg.restore();
+  }
+}
+
+function drawParticles(dt){
+  fx.globalCompositeOperation = 'source-over';
+  fx.fillStyle = 'rgba(2, 6, 10, 0.06)';
+  fx.fillRect(0,0,W,H);
+  fx.globalCompositeOperation = 'lighter';
+
+  const cx=W/2, cy=H/2;
+  const magnet = mouse.down ? 120 : 40;
+
+  for(let p of particles){
+    p.px = p.x; p.py = p.y;
+
+    const nx = p.x*fieldScale, ny = p.y*fieldScale;
+    const n = noise.sample(nx + time*0.03, ny - time*0.03);
+    const ang = n * Math.PI*2 + (audioLevel*0.8);
+
+    const dx = cx - p.x, dy = cy - p.y;
+    const dist = Math.hypot(dx,dy) + 0.0001;
+    const pull = (0.12 + 0.4*audioLevel) * (dist/Math.max(W,H));
+
+    const mdx = p.x - mouse.x, mdy = p.y - mouse.y;
+    const md = Math.max(1, Math.hypot(mdx,mdy));
+    const mforce = mouse.down ? (magnet/md) : 0;
+
+    const vx = Math.cos(ang)*speed + (dx/dist)*pull - (mdx/md)*mforce;
+    const vy = Math.sin(ang)*speed + (dy/dist)*pull - (mdy/md)*mforce;
+    p.x += vx * (1 + audioLevel*0.7);
+    p.y += vy * (1 + audioLevel*0.7);
+
+    p.life -= 1;
+    if(p.x<-50||p.x>W+50||p.y<-50||p.y>H+50||p.life<0){ Object.assign(p, spawnParticle()); continue; }
+
+    const hue = (p.hue + audioLevel*120) % 360;
+    fx.strokeStyle = `hsla(${hue}, 95%, ${55+audioLevel*20}%, ${0.12+audioLevel*0.35})`;
+    fx.lineWidth = p.w + audioLevel*1.2;
+    fx.beginPath(); fx.moveTo(p.px, p.py); fx.lineTo(p.x, p.y); fx.stroke();
+  }
+}
+
+function drawUI(dt){
+  ui.clearRect(0,0,W,H);
+  const cx=W/2, cy=H*0.4; 
+  const r = Math.min(W,H)*(.14 + .02*Math.sin(time*1.6) + .03*audioLevel);
+  ui.beginPath();
+  const grad = ui.createRadialGradient(cx,cy, r*0.6, cx,cy, r);
+  grad.addColorStop(0, `rgba(0, 234, 255, ${0.04+audioLevel*0.06})`);
+  grad.addColorStop(1, `rgba(0, 255, 198, 0)`);
+  ui.fillStyle = grad; ui.arc(cx,cy,r,0,Math.PI*2); ui.fill();
+}
+
+// ====== SIGIL (Unique glyph from seed) ======
+function drawSigil(){
+  const cx=W/2, cy=H*0.72; 
+  const r = Math.min(W,H)*0.09;
+  ui.save();
+  ui.translate(cx,cy);
+  const R = typeof rand === 'function' ? rand : Math.random;
+  ui.rotate((time*0.2) + (R()*0.15));
+  ui.globalAlpha = 0.8;
+  const spokes = 6 + Math.floor(R()*10);
+  for(let i=0;i<spokes;i++){
+    const a = i*(Math.PI*2/spokes);
+    const len = r*(0.5 + R()*0.5);
+    ui.strokeStyle = `rgba(0,234,255, ${0.18 + audioLevel*0.2})`;
+    ui.lineWidth = 1.2;
+    ui.beginPath(); ui.moveTo(Math.cos(a)*r*0.2, Math.sin(a)*r*0.2); ui.lineTo(Math.cos(a)*len, Math.sin(a)*len); ui.stroke();
+  }
+  ui.setLineDash([3,5]);
+  ui.beginPath(); ui.arc(0,0,r*0.62,0,Math.PI*2); ui.strokeStyle = `rgba(0,255,198, ${0.22 + audioLevel*0.25})`; ui.lineWidth = 1; ui.stroke();
+  ui.setLineDash([]);
+  ui.restore();
+}
+
+// ====== MAIN LOOP ======
+let last=0;
+function loop(t){
+  const dt = (t-last)/1000 || 0.016; last=t; time += dt;
+  readAudio();
+  drawBG(dt); 
+  drawParticles(dt);
+  drawUI(dt);
+  drawSigil();
+  requestAnimationFrame(loop);
+}
+
+// ====== SNAPSHOT ======
+function snapshot(){
+  const tmp = document.createElement('canvas');
+  tmp.width = W*dpr; tmp.height = H*dpr; const ctx = tmp.getContext('2d');
+  ctx.drawImage(cBG,0,0); ctx.drawImage(cP,0,0); ctx.drawImage(cUI,0,0);
+  const url = tmp.toDataURL('image/png');
+  const a = document.createElement('a'); a.href=url; a.download='zain-portal.png'; a.click();
+}
+
+// ====== INIT ======
+(async function init(){
+  seedStr = await getSeed();
+  resetField();            // initializes noise + rand
+  initParticles();         // creates particles AFTER rand exists ✅
+  requestAnimationFrame(loop);
+})();
+
+// Controls
+document.getElementById('toggleMic').addEventListener('click', async ()=>{
+  const ok = await enableMic();
+  if(!ok) alert('Mic unavailable — staying in AUTO‑PULSE.');
+});
+
+document.getElementById('saveShot').addEventListener('click', snapshot);
+
+</script>
+</body>
+</html>
